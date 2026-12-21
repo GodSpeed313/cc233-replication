@@ -23,18 +23,19 @@ def main():
     assert hdr["datatype"] == 32, "func-complex should be complex64; phase is required"
 
     eeg, names, sr, vmrk = load_eeg()
-    triggers, n_trig = volume_triggers(vmrk, nt)
+    all_triggers, n_trig = volume_triggers(vmrk, n_volumes=None)
     print(f"EEG: {len(names)} ch at {sr:.0f} Hz; {n_trig} volume triggers for {nt} images "
           f"({n_trig - nt} spare), median interval "
-          f"{np.median(np.diff(triggers)) / sr:.4f} s")
+          f"{np.median(np.diff(all_triggers)) / sr:.4f} s")
 
     motion = np.loadtxt(glob.glob(str(DATA / "derivatives/afni_proc_motionpars" / "**"
                                       / f"*{ACQ}*.1D"), recursive=True)[0])[:nt]
-    offset, scores = align_offset(motion, eeg, triggers, sr)
+    offset, scores = align_offset(motion, eeg, all_triggers, sr)
     print("alignment by head motion (independent of slow waves):")
     for off, r in sorted(scores.items()):
         print(f"   offset {off:+d}: r = {r:+.4f}{'   <-- chosen' if off == offset else ''}")
     assert offset == 0, f"unexpected alignment offset {offset}; investigate before continuing"
+    triggers = all_triggers[offset:offset + nt]
 
     start = recording_start(vmrk)
     stages, mri_on = sleep_stages(start, triggers, sr, nt)

@@ -46,8 +46,12 @@ def nifti_header(path):
     return {
         "dim": dim[1:5],
         "datatype": struct.unpack("<h", h[70:72])[0],
+        "slice_start": struct.unpack("<h", h[74:76])[0],
         "pixdim": struct.unpack("<8f", h[76:108])[1:5],
         "vox_offset": int(struct.unpack("<f", h[108:112])[0]),
+        "slice_end": struct.unpack("<h", h[120:122])[0],
+        "slice_code": struct.unpack("<B", h[122:123])[0],
+        "slice_duration": float(struct.unpack("<f", h[132:136])[0]),
         "srow": np.array([struct.unpack("<4f", h[280 + 16 * i:296 + 16 * i]) for i in range(3)]),
     }
 
@@ -95,10 +99,16 @@ def load_eeg():
     return data, names, sr, Path(base + ".vmrk").read_text(errors="replace")
 
 
-def volume_triggers(vmrk, n_volumes):
-    """R128 markers are the scanner's per-volume triggers (median interval == TR)."""
+def volume_triggers(vmrk, n_volumes=None):
+    """R128 markers are the scanner's per-volume triggers (median interval == TR).
+
+    Pass `n_volumes=None` to return all triggers so `align_offset` can score non-zero
+    offsets before truncating at the chosen alignment.
+    """
     pos = np.array([int(l.split("=")[1].split(",")[2]) for l in vmrk.splitlines()
                     if l.startswith("Mk") and l.split("=")[1].split(",")[1] == "R128"])
+    if n_volumes is None:
+        return pos, len(pos)
     return pos[:n_volumes], len(pos)
 
 
@@ -184,7 +194,10 @@ def condition_phase(block, nuisance_q, remove_global=True):
     """
     ph = np.unwrap(np.angle(block), axis=0)      # safe: no volume-to-volume step > pi/2
     if remove_global:
-        ph = ph - np.angle(block.sum(axis=1))[:, None]
+        # Unwrap the per-slice global reference before subtracting; otherwise slow drift
+        # crossing +/-pi injects a 2*pi step into every voxel of that slice.
+        global_ph = np.unwrap(np.angle(block.sum(axis=1)))
+        ph = ph - global_ph[:, None]
     ph = ph - uniform_filter1d(ph, size=HIGHPASS_VOLUMES, axis=0, mode="nearest")
     return ph - nuisance_q @ (nuisance_q.T @ ph)
 

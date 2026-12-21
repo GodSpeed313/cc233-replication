@@ -15,14 +15,33 @@ N_SURROGATES = 500
 MIN_SHIFT_S = 120                        # keep surrogates well away from the true alignment
 
 
-def slice_times(n_slices):
-    """Injected acquisition times: ascending across the TR.
+def slice_times(n_slices, slice_code=5, slice_duration=None):
+    """Per-slice acquisition offsets across the TR.
 
-    ds005127 does not ship slice timing. The injection therefore defines a ground truth
-    and the recovery step is asked to find it, which is what makes the volume-start
-    comparison meaningful.
+    The ds005127 NIfTI-1 headers encode `slice_code = 5` (alternating increasing starting
+    at the 2nd slice: 1, 3, ..., 0, 2, ...) with `slice_duration = 0.060 s` (50 * 0.060 = 3.0 s).
+    Supports standard NIfTI-1 codes: 1 (seq inc), 2 (seq dec), 3 (alt inc), 4 (alt dec),
+    5 (alt inc2), 6 (alt dec2).
     """
-    return (np.arange(n_slices) / n_slices) * TR
+    dt_slice = float(slice_duration) if slice_duration and slice_duration > 0 else (TR / n_slices)
+    if slice_code == 1:
+        order = list(range(0, n_slices))
+    elif slice_code == 2:
+        order = list(range(n_slices - 1, -1, -1))
+    elif slice_code == 3:
+        order = list(range(0, n_slices, 2)) + list(range(1, n_slices, 2))
+    elif slice_code == 4:
+        order = list(range(n_slices - 1, -1, -2)) + list(range(n_slices - 2, -1, -2))
+    elif slice_code == 5:
+        order = list(range(1, n_slices, 2)) + list(range(0, n_slices, 2))
+    elif slice_code == 6:
+        order = list(range(n_slices - 2, -1, -2)) + list(range(n_slices - 1, -1, -2))
+    else:
+        order = list(range(0, n_slices))
+    taus = np.zeros(n_slices, dtype=np.float64)
+    for step, z in enumerate(order):
+        taus[z] = step * dt_slice
+    return taus
 
 
 def sample_at(trace, triggers, sr, tau):
